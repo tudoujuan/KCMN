@@ -759,9 +759,9 @@
                     const bR_H = this.project(rightX, building.height, backZ, camera, width, height);
                     
                     if (!fL_0 || !fR_0 || !bL_0 || !bR_0 ||
-                        !fL_H || !fR_H || !bL_H || !bR_H) continue;
+                        !fL_H || !fR_H || !bL_H || !bR_H) return;
                     
-                    if (fL_0.w <= 0.1) continue;
+                    if (fL_0.w <= 0.1) return;
                     
                     const colors = ['#5d6d7e', '#707b7c', '#515a5a', '#424949'];
                     const colorIndex = Math.abs(Math.floor(building.z / 200)) % colors.length;
@@ -1321,29 +1321,29 @@
             }
         }
         
-        function startGame(levelIndex) {
+        window.startGame = function(levelIndex) {
             if (!game) {
                 game = new Game();
                 game.run();
             }
             game.start(levelIndex);
-        }
+        };
         
-        function restartLevel() {
+        window.restartLevel = function() {
             game.start(currentLevel);
-        }
+        };
         
-        function nextLevel() {
+        window.nextLevel = function() {
             const next = (currentLevel + 1) % levels.length;
             game.start(next);
-        }
+        };
         
-        function showStartScreen() {
+        window.showStartScreen = function() {
             gameState = GameState.MENU;
             document.getElementById('startScreen').classList.remove('hidden');
             document.getElementById('gameOverScreen').classList.add('hidden');
             document.getElementById('levelCompleteScreen').classList.add('hidden');
-        }
+        };
         
         game = new Game();
         game.run();
