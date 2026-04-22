@@ -514,109 +514,93 @@
             }
             
             drawTruck(ctx, width, height, truck, camera) {
-                const truckFrontZ = truck.z + truck.length / 2;
-                const truckBackZ = truck.z - truck.length / 2;
+                const cos = Math.cos(truck.angle);
+                const sin = Math.sin(truck.angle);
                 
-                const frontLeft = this.project(truck.x - truck.width / 2, 0, truckFrontZ, camera, width, height);
-                const frontRight = this.project(truck.x + truck.width / 2, 0, truckFrontZ, camera, width, height);
-                const backLeft = this.project(truck.x - truck.width / 2, 0, truckBackZ, camera, width, height);
-                const backRight = this.project(truck.x + truck.width / 2, 0, truckBackZ, camera, width, height);
+                const trailerWidth = truck.width;
+                const trailerLength = 8;
+                const cabinWidth = truck.width - 0.4;
+                const cabinLength = 4;
+                const totalLength = trailerLength + cabinLength;
                 
-                const frontLeftTop = this.project(truck.x - truck.width / 2, 3, truckFrontZ, camera, width, height);
-                const frontRightTop = this.project(truck.x + truck.width / 2, 3, truckFrontZ, camera, width, height);
-                const backLeftTop = this.project(truck.x - truck.width / 2, 3, truckBackZ, camera, width, height);
-                const backRightTop = this.project(truck.x + truck.width / 2, 3, truckBackZ, camera, width, height);
+                function rotatePoint(localX, localZ) {
+                    return {
+                        x: truck.x + localX * cos - localZ * sin,
+                        z: truck.z + localX * sin + localZ * cos
+                    };
+                }
                 
-                if (!frontLeft || !frontRight || !backLeft || !backRight ||
-                    !frontLeftTop || !frontRightTop || !backLeftTop || !backRightTop) {
+                const trailerFront = -totalLength / 2 + cabinLength;
+                const trailerBack = totalLength / 2;
+                const cabinFront = -totalLength / 2;
+                const cabinBack = -totalLength / 2 + cabinLength;
+                
+                const trailerFL = rotatePoint(-trailerWidth / 2, trailerFront);
+                const trailerFR = rotatePoint(trailerWidth / 2, trailerFront);
+                const trailerBL = rotatePoint(-trailerWidth / 2, trailerBack);
+                const trailerBR = rotatePoint(trailerWidth / 2, trailerBack);
+                
+                const cabinFL = rotatePoint(-cabinWidth / 2, cabinFront);
+                const cabinFR = rotatePoint(cabinWidth / 2, cabinFront);
+                const cabinBL = rotatePoint(-cabinWidth / 2, cabinBack);
+                const cabinBR = rotatePoint(cabinWidth / 2, cabinBack);
+                
+                const t_FL_0 = this.project(trailerFL.x, 0, trailerFL.z, camera, width, height);
+                const t_FR_0 = this.project(trailerFR.x, 0, trailerFR.z, camera, width, height);
+                const t_BL_0 = this.project(trailerBL.x, 0, trailerBL.z, camera, width, height);
+                const t_BR_0 = this.project(trailerBR.x, 0, trailerBR.z, camera, width, height);
+                
+                const t_FL_3 = this.project(trailerFL.x, 3, trailerFL.z, camera, width, height);
+                const t_FR_3 = this.project(trailerFR.x, 3, trailerFR.z, camera, width, height);
+                const t_BL_3 = this.project(trailerBL.x, 3, trailerBL.z, camera, width, height);
+                const t_BR_3 = this.project(trailerBR.x, 3, trailerBR.z, camera, width, height);
+                
+                const c_FL_0 = this.project(cabinFL.x, 0, cabinFL.z, camera, width, height);
+                const c_FR_0 = this.project(cabinFR.x, 0, cabinFR.z, camera, width, height);
+                const c_BL_0 = this.project(cabinBL.x, 0, cabinBL.z, camera, width, height);
+                const c_BR_0 = this.project(cabinBR.x, 0, cabinBR.z, camera, width, height);
+                
+                const c_FL_35 = this.project(cabinFL.x, 3.5, cabinFL.z, camera, width, height);
+                const c_FR_35 = this.project(cabinFR.x, 3.5, cabinFR.z, camera, width, height);
+                const c_BL_35 = this.project(cabinBL.x, 3.5, cabinBL.z, camera, width, height);
+                const c_BR_35 = this.project(cabinBR.x, 3.5, cabinBR.z, camera, width, height);
+                
+                if (!t_FL_0 || !t_FR_0 || !t_BL_0 || !t_BR_0 ||
+                    !t_FL_3 || !t_FR_3 || !t_BL_3 || !t_BR_3) {
                     return;
                 }
                 
-                if (backLeft.w < 0.5 || frontLeft.w < 0.5) return;
+                if (t_BL_0.w < 0.5) return;
                 
-                ctx.fillStyle = '#e74c3c';
-                
-                ctx.beginPath();
-                ctx.moveTo(backLeft.x, backLeft.y);
-                ctx.lineTo(frontLeft.x, frontLeft.y);
-                ctx.lineTo(frontLeftTop.x, frontLeftTop.y);
-                ctx.lineTo(backLeftTop.x, backLeftTop.y);
-                ctx.closePath();
-                ctx.fill();
-                
-                ctx.beginPath();
-                ctx.moveTo(frontRight.x, frontRight.y);
-                ctx.lineTo(backRight.x, backRight.y);
-                ctx.lineTo(backRightTop.x, backRightTop.y);
-                ctx.lineTo(frontRightTop.x, frontRightTop.y);
-                ctx.closePath();
-                ctx.fill();
-                
-                ctx.fillStyle = '#c0392b';
-                ctx.beginPath();
-                ctx.moveTo(backLeftTop.x, backLeftTop.y);
-                ctx.lineTo(backRightTop.x, backRightTop.y);
-                ctx.lineTo(frontRightTop.x, frontRightTop.y);
-                ctx.lineTo(frontLeftTop.x, frontLeftTop.y);
-                ctx.closePath();
-                ctx.fill();
-                
-                const cabinLength = 4;
-                const cabinZ = truckFrontZ - cabinLength / 2;
-                const cabinBackZ = cabinZ - cabinLength;
-                
-                const cabinFrontLeft = this.project(truck.x - truck.width / 2 + 0.2, 0, truckFrontZ, camera, width, height);
-                const cabinFrontRight = this.project(truck.x + truck.width / 2 - 0.2, 0, truckFrontZ, camera, width, height);
-                const cabinBackLeft = this.project(truck.x - truck.width / 2 + 0.2, 0, cabinBackZ, camera, width, height);
-                const cabinBackRight = this.project(truck.x + truck.width / 2 - 0.2, 0, cabinBackZ, camera, width, height);
-                
-                const cabinFrontLeftTop = this.project(truck.x - truck.width / 2 + 0.2, 3.5, truckFrontZ, camera, width, height);
-                const cabinFrontRightTop = this.project(truck.x + truck.width / 2 - 0.2, 3.5, truckFrontZ, camera, width, height);
-                const cabinBackLeftTop = this.project(truck.x - truck.width / 2 + 0.2, 3.5, cabinBackZ, camera, width, height);
-                const cabinBackRightTop = this.project(truck.x + truck.width / 2 - 0.2, 3.5, cabinBackZ, camera, width, height);
-                
-                if (cabinFrontLeft && cabinFrontRight && cabinBackLeft && cabinBackRight &&
-                    cabinFrontLeftTop && cabinFrontRightTop && cabinBackLeftTop && cabinBackRightTop) {
-                    
-                    ctx.fillStyle = '#3498db';
-                    
+                function drawQuad(p1, p2, p3, p4, color) {
+                    ctx.fillStyle = color;
                     ctx.beginPath();
-                    ctx.moveTo(cabinBackLeft.x, cabinBackLeft.y);
-                    ctx.lineTo(cabinFrontLeft.x, cabinFrontLeft.y);
-                    ctx.lineTo(cabinFrontLeftTop.x, cabinFrontLeftTop.y);
-                    ctx.lineTo(cabinBackLeftTop.x, cabinBackLeftTop.y);
-                    ctx.closePath();
-                    ctx.fill();
-                    
-                    ctx.beginPath();
-                    ctx.moveTo(cabinFrontRight.x, cabinFrontRight.y);
-                    ctx.lineTo(cabinBackRight.x, cabinBackRight.y);
-                    ctx.lineTo(cabinBackRightTop.x, cabinBackRightTop.y);
-                    ctx.lineTo(cabinFrontRightTop.x, cabinFrontRightTop.y);
-                    ctx.closePath();
-                    ctx.fill();
-                    
-                    ctx.fillStyle = '#2980b9';
-                    ctx.beginPath();
-                    ctx.moveTo(cabinBackLeftTop.x, cabinBackLeftTop.y);
-                    ctx.lineTo(cabinBackRightTop.x, cabinBackRightTop.y);
-                    ctx.lineTo(cabinFrontRightTop.x, cabinFrontRightTop.y);
-                    ctx.lineTo(cabinFrontLeftTop.x, cabinFrontLeftTop.y);
-                    ctx.closePath();
-                    ctx.fill();
-                    
-                    ctx.fillStyle = 'rgba(135, 206, 250, 0.8)';
-                    ctx.beginPath();
-                    ctx.moveTo(cabinFrontLeftTop.x, cabinFrontLeftTop.y);
-                    ctx.lineTo(cabinFrontRightTop.x, cabinFrontRightTop.y);
-                    ctx.lineTo(cabinFrontRight.x, cabinFrontRight.y);
-                    ctx.lineTo(cabinFrontLeft.x, cabinFrontLeft.y);
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.lineTo(p3.x, p3.y);
+                    ctx.lineTo(p4.x, p4.y);
                     ctx.closePath();
                     ctx.fill();
                 }
                 
+                drawQuad(t_BL_0, t_FL_0, t_FL_3, t_BL_3, '#e74c3c');
+                drawQuad(t_FR_0, t_BR_0, t_BR_3, t_FR_3, '#e74c3c');
+                drawQuad(t_BL_3, t_BR_3, t_FR_3, t_FL_3, '#c0392b');
+                drawQuad(t_BL_0, t_BR_0, t_FR_0, t_FL_0, '#a93226');
+                
+                if (c_FL_0 && c_FR_0 && c_BL_0 && c_BR_0 &&
+                    c_FL_35 && c_FR_35 && c_BL_35 && c_BR_35) {
+                    
+                    drawQuad(c_BL_0, c_FL_0, c_FL_35, c_BL_35, '#3498db');
+                    drawQuad(c_FR_0, c_BR_0, c_BR_35, c_FR_35, '#3498db');
+                    drawQuad(c_BL_35, c_BR_35, c_FR_35, c_FL_35, '#2980b9');
+                    drawQuad(c_BL_0, c_BR_0, c_FR_0, c_FL_0, '#1f618d');
+                    drawQuad(c_FL_35, c_FR_35, c_FR_0, c_FL_0, 'rgba(135, 206, 250, 0.8)');
+                }
+                
                 if (truck.hasCargo) {
-                    const cargoTop = this.project(truck.x, 4.5, truck.z, camera, width, height);
+                    const cargoCenter = rotatePoint(0, (trailerFront + trailerBack) / 2);
+                    const cargoTop = this.project(cargoCenter.x, 4.5, cargoCenter.z, camera, width, height);
                     if (cargoTop && cargoTop.w > 0) {
                         ctx.fillStyle = '#FFD700';
                         ctx.font = `${Math.max(16, 24 * cargoTop.scale)}px Arial`;
@@ -736,12 +720,15 @@
             
             drawBuildings(ctx, width, height, camera) {
                 const buildingPositions = [];
-                for (let i = 0; i < 20; i++) {
+                const baseZ = Math.floor(camera.z / 200) * 200;
+                
+                for (let i = 0; i < 15; i++) {
                     buildingPositions.push({
-                        z: Math.floor(camera.z / 100) * 100 + i * 100 - 200,
+                        z: baseZ + i * 200 - 200,
                         side: i % 2 === 0 ? 'left' : 'right',
-                        height: 15 + Math.sin(i * 1.5) * 8,
-                        width: 20 + Math.cos(i * 2.1) * 10
+                        height: 12 + Math.sin(i * 1.7) * 6,
+                        width: 15 + Math.cos(i * 2.3) * 8,
+                        depth: 12
                     });
                 }
                 
@@ -749,56 +736,86 @@
                 
                 buildingPositions.forEach(building => {
                     const relZ = building.z - camera.z;
-                    if (relZ < 0 || relZ > 500) return;
+                    if (relZ < 20 || relZ > 600) return;
                     
-                    const offsetX = building.side === 'left' ? -this.roadWidth - building.width / 2 : this.roadWidth + building.width / 2;
+                    const cosA = Math.cos(-camera.angle);
+                    const sinA = Math.sin(-camera.angle);
                     
-                    const frontBottom = this.project(offsetX, 0, building.z, camera, width, height);
-                    const frontTop = this.project(offsetX, building.height, building.z, camera, width, height);
-                    const backBottom = this.project(offsetX, 0, building.z + 15, camera, width, height);
-                    const backTop = this.project(offsetX, building.height, building.z + 15, camera, width, height);
+                    const sideOffset = building.side === 'left' ? -this.roadWidth - 5 : this.roadWidth + 5;
                     
-                    if (frontBottom && frontTop && backBottom && backTop && frontBottom.w > 0) {
-                        const colors = ['#5d6d7e', '#707b7c', '#515a5a', '#424949'];
-                        const colorIndex = Math.floor(building.z / 100) % colors.length;
-                        
-                        ctx.fillStyle = colors[colorIndex];
-                        
+                    const frontZ = building.z;
+                    const backZ = building.z + building.depth;
+                    const leftX = sideOffset;
+                    const rightX = sideOffset + building.width;
+                    
+                    const fL_0 = this.project(leftX, 0, frontZ, camera, width, height);
+                    const fR_0 = this.project(rightX, 0, frontZ, camera, width, height);
+                    const bL_0 = this.project(leftX, 0, backZ, camera, width, height);
+                    const bR_0 = this.project(rightX, 0, backZ, camera, width, height);
+                    
+                    const fL_H = this.project(leftX, building.height, frontZ, camera, width, height);
+                    const fR_H = this.project(rightX, building.height, frontZ, camera, width, height);
+                    const bL_H = this.project(leftX, building.height, backZ, camera, width, height);
+                    const bR_H = this.project(rightX, building.height, backZ, camera, width, height);
+                    
+                    if (!fL_0 || !fR_0 || !bL_0 || !bR_0 ||
+                        !fL_H || !fR_H || !bL_H || !bR_H) continue;
+                    
+                    if (fL_0.w <= 0.1) continue;
+                    
+                    const colors = ['#5d6d7e', '#707b7c', '#515a5a', '#424949'];
+                    const colorIndex = Math.abs(Math.floor(building.z / 200)) % colors.length;
+                    const wallColor = colors[colorIndex];
+                    const darkColor = '#2c3e50';
+                    
+                    function drawQuad(p1, p2, p3, p4, color) {
+                        ctx.fillStyle = color;
                         ctx.beginPath();
-                        ctx.moveTo(frontBottom.x, frontBottom.y);
-                        ctx.lineTo(backBottom.x, backBottom.y);
-                        ctx.lineTo(backTop.x, backTop.y);
-                        ctx.lineTo(frontTop.x, frontTop.y);
+                        ctx.moveTo(p1.x, p1.y);
+                        ctx.lineTo(p2.x, p2.y);
+                        ctx.lineTo(p3.x, p3.y);
+                        ctx.lineTo(p4.x, p4.y);
                         ctx.closePath();
                         ctx.fill();
-                        
-                        ctx.fillStyle = '#2c3e50';
-                        ctx.beginPath();
-                        ctx.moveTo(frontTop.x, frontTop.y);
-                        ctx.lineTo(backTop.x, backTop.y);
-                        ctx.lineTo(backBottom.x, backBottom.y);
-                        ctx.lineTo(frontBottom.x, frontBottom.y);
-                        ctx.closePath();
-                        ctx.fill();
-                        
-                        const windowRows = Math.floor(building.height / 3);
-                        const windowCols = Math.floor(building.width / 5);
-                        
-                        for (let row = 0; row < windowRows; row++) {
-                            for (let col = 0; col < windowCols; col++) {
-                                const windowProgress = (row + 0.5) / windowRows;
-                                const lit = Math.sin(building.z * 0.1 + row * 3 + col * 2) > 0;
-                                
-                                ctx.fillStyle = lit ? 'rgba(255, 255, 200, 0.8)' : 'rgba(50, 50, 70, 0.8)';
-                                
-                                const windowHeight = (frontTop.y - frontBottom.y) / windowRows * 0.5;
-                                const windowWidth = (building.width * frontBottom.scale) / windowCols * 0.5;
-                                const windowX = frontBottom.x - (building.width * frontBottom.scale) / 2 + 
-                                               col * (building.width * frontBottom.scale) / windowCols + 
-                                               (building.width * frontBottom.scale) / windowCols * 0.25;
-                                const windowY = frontBottom.y - windowProgress * (frontBottom.y - frontTop.y) - windowHeight;
-                                
-                                ctx.fillRect(windowX, windowY, windowWidth, windowHeight);
+                    }
+                    
+                    if (building.side === 'left') {
+                        drawQuad(fL_0, fL_H, bL_H, bL_0, wallColor);
+                    } else {
+                        drawQuad(fR_0, bR_0, bR_H, fR_H, wallColor);
+                    }
+                    
+                    drawQuad(fL_H, fR_H, bR_H, bL_H, darkColor);
+                    
+                    const windowRows = Math.max(1, Math.floor(building.height / 4));
+                    const windowCols = Math.max(1, Math.floor(building.width / 4));
+                    
+                    for (let row = 0; row < windowRows; row++) {
+                        for (let col = 0; col < windowCols; col++) {
+                            const seed = building.z * 1000 + row * 100 + col;
+                            const lit = (Math.sin(seed) + 1) / 2 > 0.5;
+                            
+                            ctx.fillStyle = lit ? 'rgba(255, 255, 180, 0.9)' : 'rgba(40, 40, 60, 0.9)';
+                            
+                            const rowProgress = (row + 0.5) / windowRows;
+                            const colProgress = (col + 0.5) / windowCols;
+                            
+                            let refPoint;
+                            if (building.side === 'left') {
+                                refPoint = fL_0;
+                            } else {
+                                refPoint = fR_0;
+                            }
+                            
+                            const winWidth = building.width * refPoint.scale / windowCols * 0.6;
+                            const winHeight = (fL_0.y - fL_H.y) / windowRows * 0.5;
+                            
+                            const baseX = refPoint.x - (building.width * refPoint.scale) / 2;
+                            const winX = baseX + colProgress * building.width * refPoint.scale - winWidth / 2;
+                            const winY = fL_0.y - rowProgress * (fL_0.y - fL_H.y) - winHeight;
+                            
+                            if (winY < height && winY + winHeight > 0) {
+                                ctx.fillRect(winX, winY, winWidth, winHeight);
                             }
                         }
                     }
@@ -1247,8 +1264,8 @@
                 
                 this.renderer.drawSky(ctx, width, height, level.weather);
                 this.renderer.drawMountains(ctx, width, height, this.camera);
-                this.renderer.drawBuildings(ctx, width, height, this.camera);
                 this.renderer.drawRoad(ctx, width, height, this.camera, this.truck, level);
+                this.renderer.drawBuildings(ctx, width, height, this.camera);
                 this.renderer.drawTrafficSigns(ctx, width, height, this.camera);
                 this.renderer.drawObstacles(ctx, width, height, this.obstacles, this.camera);
                 this.renderer.drawTruck(ctx, width, height, this.truck, this.camera);
