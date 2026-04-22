@@ -1,0 +1,1349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>卡车驾驶模拟器</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background: #1a1a2e; font-family: 'Arial', sans-serif; }
+        #gameCanvas { display: block; cursor: none; }
+        
+        #startScreen, #gameOverScreen, #levelCompleteScreen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85); display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 100; color: white;
+        }
+        
+        #startScreen h1, #gameOverScreen h1, #levelCompleteScreen h1 {
+            font-size: 3rem; margin-bottom: 20px; text-shadow: 0 0 20px #4CAF50; color: #4CAF50;
+        }
+        #gameOverScreen h1 { color: #f44336; text-shadow: 0 0 20px #f44336; }
+        #levelCompleteScreen h1 { color: #FFD700; text-shadow: 0 0 20px #FFD700; }
+        
+        .menu-btn {
+            padding: 15px 50px; font-size: 1.2rem; margin: 10px;
+            background: linear-gradient(145deg, #4CAF50, #2E7D32);
+            border: none; border-radius: 10px; color: white; cursor: pointer;
+            transition: all 0.3s; box-shadow: 0 4px 15px rgba(76, 175, 80, 0.4);
+        }
+        .menu-btn:hover { transform: scale(1.05); box-shadow: 0 6px 25px rgba(76, 175, 80, 0.6); }
+        
+        .level-select { display: flex; gap: 15px; margin: 20px 0; }
+        
+        .level-btn {
+            padding: 20px 30px; background: linear-gradient(145deg, #3498db, #2980b9);
+            border: none; border-radius: 10px; color: white; cursor: pointer;
+            transition: all 0.3s; text-align: center;
+        }
+        .level-btn:hover { transform: scale(1.05); }
+        
+        .instructions {
+            max-width: 600px; text-align: center; margin: 20px 0;
+            line-height: 1.8; color: #aaa;
+        }
+        
+        .hidden { display: none !important; }
+        .stats { margin: 20px 0; font-size: 1.1rem; }
+        .stats span { margin: 0 20px; color: #4CAF50; }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="startScreen">
+        <h1>🚚 卡车驾驶模拟器</h1>
+        <div class="instructions">
+            <p>🎮 操作说明：</p>
+            <p>🖱️ 鼠标左右移动 = 方向盘转向</p>
+            <p>⬆️ W / 上箭头 = 加速</p>
+            <p>⬇️ S / 下箭头 = 刹车/倒车</p>
+            <p>🪟 空格键 = 切换后视镜视角</p>
+            <p>⏸️ ESC = 暂停</p>
+            <p style="margin-top: 20px; color: #FFD700;">📦 任务：从起点装载货物，安全驾驶到终点卸货！</p>
+        </div>
+        <p style="margin: 15px 0; color: #aaa;">选择关卡：</p>
+        <div class="level-select">
+            <button class="level-btn" onclick="startGame(0)">
+                <div style="font-size: 1.5rem;">1</div>
+                <div style="font-size: 0.8rem;">新手教程</div>
+            </button>
+            <button class="level-btn" onclick="startGame(1)">
+                <div style="font-size: 1.5rem;">2</div>
+                <div style="font-size: 0.8rem;">城市运输</div>
+            </button>
+            <button class="level-btn" onclick="startGame(2)">
+                <div style="font-size: 1.5rem;">3</div>
+                <div style="font-size: 0.8rem;">雨天挑战</div>
+            </button>
+        </div>
+        <button class="menu-btn" onclick="startGame(0)">开始游戏</button>
+    </div>
+    
+    <div id="gameOverScreen" class="hidden">
+        <h1>💥 任务失败</h1>
+        <p id="failReason" style="font-size: 1.3rem; color: #ff6b6b; margin: 20px 0;"></p>
+        <div class="stats">
+            <p>行驶距离: <span id="statsDistance">0</span> 米</p>
+            <p>用时: <span id="statsTime">0</span> 秒</p>
+        </div>
+        <button class="menu-btn" onclick="restartLevel()">重新开始</button>
+        <button class="menu-btn" onclick="showStartScreen()">返回菜单</button>
+    </div>
+    
+    <div id="levelCompleteScreen" class="hidden">
+        <h1>🎉 任务完成！</h1>
+        <div class="stats">
+            <p>剩余油量: <span id="completeFuel">100</span>%</p>
+            <p>用时: <span id="completeTime">0</span> 秒</p>
+            <p>评分: <span id="completeScore">⭐⭐⭐</span></p>
+        </div>
+        <button class="menu-btn" onclick="nextLevel()">下一关</button>
+        <button class="menu-btn" onclick="showStartScreen()">返回菜单</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+        
+        const GameState = {
+            MENU: 'menu', PLAYING: 'playing', PAUSED: 'paused',
+            GAME_OVER: 'gameover', LEVEL_COMPLETE: 'levelcomplete'
+        };
+        
+        let gameState = GameState.MENU;
+        let currentLevel = 0;
+        let game = null;
+        
+        const levels = [
+            {
+                name: "新手教程", timeLimit: 120, fuelLimit: 100,
+                weather: 'clear', roadLength: 3000, cargoType: "箱子",
+                difficulty: 1, startPosition: 0,
+                pickUpZone: { start: 100, end: 200 },
+                dropOffZone: { start: 2500, end: 2700 },
+                obstacles: [], traffic: false
+            },
+            {
+                name: "城市运输", timeLimit: 180, fuelLimit: 100,
+                weather: 'clear', roadLength: 5000, cargoType: "易碎品",
+                difficulty: 2, startPosition: 0,
+                pickUpZone: { start: 150, end: 300 },
+                dropOffZone: { start: 4500, end: 4800 },
+                obstacles: [
+                    { type: 'cone', z: 800, lane: -1 },
+                    { type: 'cone', z: 820, lane: -0.5 },
+                    { type: 'barrier', z: 1500, lane: 0 },
+                    { type: 'car', z: 3000, lane: -0.5, speed: 0.3 }
+                ], traffic: true
+            },
+            {
+                name: "雨天挑战", timeLimit: 200, fuelLimit: 85,
+                weather: 'rain', roadLength: 6000, cargoType: "危险物品",
+                difficulty: 3, startPosition: 0,
+                pickUpZone: { start: 200, end: 400 },
+                dropOffZone: { start: 5300, end: 5600 },
+                obstacles: [
+                    { type: 'puddle', z: 1000, lane: -0.3 },
+                    { type: 'puddle', z: 2500, lane: 0.5 },
+                    { type: 'car', z: 3500, lane: -0.5, speed: 0.25 },
+                    { type: 'car', z: 4500, lane: 0.5, speed: 0.4 }
+                ], traffic: true
+            }
+        ];
+        
+        class Truck {
+            constructor() {
+                this.x = 0; this.z = 0; this.angle = 0; this.speed = 0;
+                this.maxSpeed = 0.8; this.reverseMaxSpeed = -0.3;
+                this.acceleration = 0.008; this.brakeForce = 0.015;
+                this.friction = 0.003; this.steeringAngle = 0;
+                this.maxSteeringAngle = 0.04; this.steeringSpeed = 0.002;
+                this.steeringReturn = 0.001; this.wheelBase = 4;
+                this.width = 2.5; this.length = 12;
+                this.fuel = 100; this.fuelConsumption = 0.005;
+                this.hasCargo = false; this.isPickingUp = false;
+                this.isDroppingOff = false; this.damage = 0;
+                this.trailerAngle = 0;
+            }
+            
+            reset() {
+                this.x = 0; this.z = 0; this.angle = 0; this.speed = 0;
+                this.steeringAngle = 0; this.fuel = 100;
+                this.hasCargo = false; this.isPickingUp = false;
+                this.isDroppingOff = false; this.damage = 0;
+                this.trailerAngle = 0;
+            }
+            
+            update(dt, mouseX, keys, weather) {
+                const centerX = canvas.width / 2;
+                let targetSteering = (mouseX - centerX) / (canvas.width / 2);
+                targetSteering = Math.max(-1, Math.min(1, targetSteering));
+                
+                let steeringDiff = targetSteering - this.steeringAngle;
+                this.steeringAngle += steeringDiff * this.steeringSpeed * 60 * dt;
+                
+                if (Math.abs(targetSteering) < 0.05) {
+                    this.steeringAngle *= (1 - this.steeringReturn * 60 * dt);
+                }
+                
+                let gripMultiplier = weather === 'rain' ? 0.7 : 1.0;
+                
+                if (keys.up) {
+                    if (this.speed >= 0) {
+                        this.speed += this.acceleration * gripMultiplier * 60 * dt;
+                        this.speed = Math.min(this.speed, this.maxSpeed);
+                    } else {
+                        this.speed += this.brakeForce * 60 * dt;
+                    }
+                }
+                
+                if (keys.down) {
+                    if (this.speed <= 0) {
+                        this.speed -= this.acceleration * 0.5 * gripMultiplier * 60 * dt;
+                        this.speed = Math.max(this.speed, this.reverseMaxSpeed);
+                    } else {
+                        this.speed -= this.brakeForce * 60 * dt;
+                    }
+                }
+                
+                if (this.speed > 0) {
+                    this.speed -= this.friction * gripMultiplier * 60 * dt;
+                    this.speed = Math.max(0, this.speed);
+                } else if (this.speed < 0) {
+                    this.speed += this.friction * gripMultiplier * 60 * dt;
+                    this.speed = Math.min(0, this.speed);
+                }
+                
+                if (Math.abs(this.speed) > 0.001) {
+                    const turnRadius = this.wheelBase / Math.sin(this.steeringAngle * this.maxSteeringAngle || 0.001);
+                    const angularVelocity = this.speed / turnRadius * gripMultiplier;
+                    this.angle += angularVelocity * 60 * dt;
+                }
+                
+                this.z += this.speed * Math.cos(this.angle) * 60 * dt;
+                this.x += this.speed * Math.sin(this.angle) * 60 * dt;
+                
+                if (Math.abs(this.speed) > 0.01) {
+                    this.fuel -= this.fuelConsumption * Math.abs(this.speed) * 60 * dt;
+                    this.fuel = Math.max(0, this.fuel);
+                }
+                
+                this.trailerAngle = this.angle * 0.9 + this.trailerAngle * 0.1;
+            }
+        }
+        
+        class Camera {
+            constructor() {
+                this.x = 0; this.z = 0; this.angle = 0;
+                this.height = 6; this.distance = 15;
+                this.lookAhead = 8; this.fov = 100;
+                this.isMirrorView = false;
+            }
+            
+            follow(truck) {
+                if (this.isMirrorView) {
+                    this.x = truck.x - Math.sin(truck.angle) * 2;
+                    this.z = truck.z - Math.cos(truck.angle) * 2;
+                    this.angle = truck.angle + Math.PI;
+                    this.height = 3; this.fov = 60;
+                } else {
+                    const targetX = truck.x - Math.sin(truck.angle) * this.distance;
+                    const targetZ = truck.z - Math.cos(truck.angle) * this.distance + this.lookAhead;
+                    
+                    this.x += (targetX - this.x) * 0.1;
+                    this.z += (targetZ - this.z) * 0.1;
+                    this.angle = truck.angle;
+                    this.height = 6; this.fov = 100;
+                }
+            }
+            
+            toggleMirrorView() {
+                this.isMirrorView = !this.isMirrorView;
+            }
+        }
+        
+        class Renderer {
+            constructor() {
+                this.roadWidth = 20;
+                this.segmentLength = 2;
+            }
+            
+            project(x, y, z, camera, width, height) {
+                const relX = x - camera.x;
+                const relY = y - camera.height;
+                const relZ = z - camera.z;
+                
+                const cosA = Math.cos(-camera.angle);
+                const sinA = Math.sin(-camera.angle);
+                
+                const rotX = relX * cosA - relZ * sinA;
+                const rotZ = relX * sinA + relZ * cosA;
+                
+                const fov = camera.fov * Math.PI / 180;
+                const scale = width / (2 * Math.tan(fov / 2));
+                
+                if (rotZ <= 0.1) return null;
+                
+                const screenX = width / 2 + (rotX * scale) / rotZ;
+                const screenY = height / 2 - (relY * scale) / rotZ;
+                const screenScale = scale / rotZ;
+                
+                return { x: screenX, y: screenY, scale: screenScale, w: rotZ };
+            }
+            
+            drawSky(ctx, width, height, weather) {
+                const gradient = ctx.createLinearGradient(0, 0, 0, height * 0.6);
+                
+                if (weather === 'rain') {
+                    gradient.addColorStop(0, '#4a5568');
+                    gradient.addColorStop(0.5, '#718096');
+                    gradient.addColorStop(1, '#a0aec0');
+                } else {
+                    gradient.addColorStop(0, '#1e90ff');
+                    gradient.addColorStop(0.4, '#87ceeb');
+                    gradient.addColorStop(1, '#e0f6ff');
+                }
+                
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, width, height * 0.6);
+                
+                if (weather !== 'rain') {
+                    const sunX = width * 0.8;
+                    const sunY = height * 0.15;
+                    const sunRadius = 40;
+                    
+                    const sunGradient = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunRadius * 2);
+                    sunGradient.addColorStop(0, 'rgba(255, 255, 200, 1)');
+                    sunGradient.addColorStop(0.3, 'rgba(255, 255, 150, 0.5)');
+                    sunGradient.addColorStop(1, 'rgba(255, 255, 100, 0)');
+                    
+                    ctx.fillStyle = sunGradient;
+                    ctx.beginPath();
+                    ctx.arc(sunX, sunY, sunRadius, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.fillStyle = '#fff9c4';
+                    ctx.beginPath();
+                    ctx.arc(sunX, sunY, sunRadius * 0.6, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            
+            drawMountains(ctx, width, height, camera) {
+                const horizonY = height * 0.5;
+                
+                ctx.fillStyle = '#5d6d7e';
+                ctx.beginPath();
+                ctx.moveTo(0, horizonY);
+                
+                for (let x = 0; x <= width; x += 50) {
+                    const parallax = (camera.z * 0.001 + x * 0.01) % 1;
+                    const y = horizonY - 100 - Math.sin(x * 0.005 + parallax) * 50 - Math.sin(x * 0.01) * 30;
+                    ctx.lineTo(x, y);
+                }
+                
+                ctx.lineTo(width, horizonY);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = '#7f8c8d';
+                ctx.beginPath();
+                ctx.moveTo(0, horizonY);
+                
+                for (let x = 0; x <= width; x += 30) {
+                    const parallax = (camera.z * 0.002 + x * 0.015) % 1;
+                    const y = horizonY - 60 - Math.sin(x * 0.008 + parallax) * 40 - Math.sin(x * 0.015) * 20;
+                    ctx.lineTo(x, y);
+                }
+                
+                ctx.lineTo(width, horizonY);
+                ctx.closePath();
+                ctx.fill();
+            }
+            
+            drawRoad(ctx, width, height, camera, truck, level) {
+                const segmentLength = this.segmentLength;
+                const drawDistance = 300;
+                const segments = [];
+                
+                let currentZ = Math.floor(camera.z / segmentLength) * segmentLength;
+                if (currentZ < camera.z) currentZ += segmentLength;
+                
+                for (let i = 0; i < drawDistance / segmentLength; i++) {
+                    const z = currentZ + i * segmentLength;
+                    const curve = Math.sin(z * 0.003) * 0.002 + Math.sin(z * 0.001) * 0.001;
+                    segments.push({ z: z, curve: curve, index: i });
+                }
+                
+                const projectedSegments = [];
+                let offsetX = 0;
+                
+                for (let i = segments.length - 1; i >= 0; i--) {
+                    const seg = segments[i];
+                    offsetX += seg.curve * segmentLength;
+                    
+                    const p1 = this.project(-this.roadWidth / 2 + offsetX, 0, seg.z, camera, width, height);
+                    const p2 = this.project(this.roadWidth / 2 + offsetX, 0, seg.z, camera, width, height);
+                    const p3 = this.project(-this.roadWidth / 2 + offsetX - seg.curve * segmentLength, 0, seg.z - segmentLength, camera, width, height);
+                    const p4 = this.project(this.roadWidth / 2 + offsetX - seg.curve * segmentLength, 0, seg.z - segmentLength, camera, width, height);
+                    
+                    if (p1 && p2 && p3 && p4 && p1.w > 0 && p2.w > 0) {
+                        projectedSegments.push({
+                            seg: seg, p1: p1, p2: p2, p3: p3, p4: p4,
+                            offsetX: offsetX, curve: seg.curve
+                        });
+                    }
+                }
+                
+                for (let i = projectedSegments.length - 1; i >= 0; i--) {
+                    const ps = projectedSegments[i];
+                    const isEven = Math.floor(ps.seg.z / segmentLength) % 2 === 0;
+                    
+                    ctx.fillStyle = isEven ? '#3a3a3a' : '#454545';
+                    ctx.beginPath();
+                    ctx.moveTo(ps.p1.x, Math.min(ps.p1.y, height));
+                    ctx.lineTo(ps.p2.x, Math.min(ps.p2.y, height));
+                    ctx.lineTo(ps.p4.x, Math.min(ps.p4.y, height));
+                    ctx.lineTo(ps.p3.x, Math.min(ps.p3.y, height));
+                    ctx.closePath();
+                    ctx.fill();
+                    
+                    const grassColor = isEven ? '#228B22' : '#2E8B2E';
+                    ctx.fillStyle = grassColor;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(0, Math.min(ps.p1.y, height));
+                    ctx.lineTo(ps.p1.x, Math.min(ps.p1.y, height));
+                    ctx.lineTo(ps.p3.x, Math.min(ps.p3.y, height));
+                    ctx.lineTo(0, Math.min(ps.p3.y, height));
+                    ctx.closePath();
+                    ctx.fill();
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(ps.p2.x, Math.min(ps.p2.y, height));
+                    ctx.lineTo(width, Math.min(ps.p2.y, height));
+                    ctx.lineTo(width, Math.min(ps.p4.y, height));
+                    ctx.lineTo(ps.p4.x, Math.min(ps.p4.y, height));
+                    ctx.closePath();
+                    ctx.fill();
+                    
+                    if (isEven) {
+                        const lineWidth = 2 * ps.p1.scale;
+                        const dashLength = 10 * ps.p1.scale;
+                        
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = lineWidth;
+                        ctx.setLineDash([dashLength, dashLength]);
+                        
+                        const centerX1 = (ps.p1.x + ps.p2.x) / 2;
+                        const centerX2 = (ps.p3.x + ps.p4.x) / 2;
+                        
+                        ctx.beginPath();
+                        ctx.moveTo(centerX1, ps.p1.y);
+                        ctx.lineTo(centerX2, ps.p3.y);
+                        ctx.stroke();
+                        
+                        ctx.setLineDash([]);
+                    }
+                    
+                    if (Math.floor(ps.seg.z / (segmentLength * 5)) % 2 === 0) {
+                        const curbWidth = 0.5 * ps.p1.scale;
+                        ctx.fillStyle = '#ff0000';
+                        ctx.fillRect(ps.p1.x - curbWidth, ps.p1.y, curbWidth, ps.p3.y - ps.p1.y);
+                        ctx.fillRect(ps.p2.x, ps.p2.y, curbWidth, ps.p4.y - ps.p2.y);
+                    }
+                    
+                    this.drawZones(ctx, ps, level, truck);
+                }
+                
+                return projectedSegments;
+            }
+            
+            drawZones(ctx, ps, level, truck) {
+                const z = ps.seg.z;
+                
+                if (level.pickUpZone && z >= level.pickUpZone.start && z <= level.pickUpZone.end) {
+                    const alpha = truck.hasCargo ? 0.3 : 0.6;
+                    ctx.fillStyle = `rgba(0, 255, 0, ${alpha})`;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(ps.p1.x, ps.p1.y);
+                    ctx.lineTo(ps.p2.x, ps.p2.y);
+                    ctx.lineTo(ps.p4.x, ps.p4.y);
+                    ctx.lineTo(ps.p3.x, ps.p3.y);
+                    ctx.closePath();
+                    ctx.fill();
+                    
+                    if (!truck.hasCargo && ps.p1.y > 50 && ps.p1.y < ctx.canvas.height * 0.7) {
+                        const centerX = (ps.p1.x + ps.p2.x) / 2;
+                        ctx.fillStyle = '#ffffff';
+                        ctx.font = `${Math.max(12, 20 * ps.p1.scale)}px Arial`;
+                        ctx.textAlign = 'center';
+                        ctx.fillText('📦 装货点', centerX, ps.p1.y - 20);
+                    }
+                }
+                
+                if (level.dropOffZone && z >= level.dropOffZone.start && z <= level.dropOffZone.end) {
+                    const alpha = truck.hasCargo ? 0.6 : 0.3;
+                    ctx.fillStyle = `rgba(255, 165, 0, ${alpha})`;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(ps.p1.x, ps.p1.y);
+                    ctx.lineTo(ps.p2.x, ps.p2.y);
+                    ctx.lineTo(ps.p4.x, ps.p4.y);
+                    ctx.lineTo(ps.p3.x, ps.p3.y);
+                    ctx.closePath();
+                    ctx.fill();
+                    
+                    if (truck.hasCargo && ps.p1.y > 50 && ps.p1.y < ctx.canvas.height * 0.7) {
+                        const centerX = (ps.p1.x + ps.p2.x) / 2;
+                        ctx.fillStyle = '#ffffff';
+                        ctx.font = `${Math.max(12, 20 * ps.p1.scale)}px Arial`;
+                        ctx.textAlign = 'center';
+                        ctx.fillText('🏁 卸货点', centerX, ps.p1.y - 20);
+                    }
+                }
+            }
+            
+            drawTruck(ctx, width, height, truck, camera) {
+                const cos = Math.cos(truck.angle);
+                const sin = Math.sin(truck.angle);
+                
+                const trailerWidth = truck.width;
+                const trailerLength = 8;
+                const cabinWidth = truck.width - 0.4;
+                const cabinLength = 4;
+                const totalLength = trailerLength + cabinLength;
+                
+                function rotatePoint(localX, localZ) {
+                    return {
+                        x: truck.x + localX * cos - localZ * sin,
+                        z: truck.z + localX * sin + localZ * cos
+                    };
+                }
+                
+                const trailerFront = -totalLength / 2 + cabinLength;
+                const trailerBack = totalLength / 2;
+                const cabinFront = -totalLength / 2;
+                const cabinBack = -totalLength / 2 + cabinLength;
+                
+                const trailerFL = rotatePoint(-trailerWidth / 2, trailerFront);
+                const trailerFR = rotatePoint(trailerWidth / 2, trailerFront);
+                const trailerBL = rotatePoint(-trailerWidth / 2, trailerBack);
+                const trailerBR = rotatePoint(trailerWidth / 2, trailerBack);
+                
+                const cabinFL = rotatePoint(-cabinWidth / 2, cabinFront);
+                const cabinFR = rotatePoint(cabinWidth / 2, cabinFront);
+                const cabinBL = rotatePoint(-cabinWidth / 2, cabinBack);
+                const cabinBR = rotatePoint(cabinWidth / 2, cabinBack);
+                
+                const t_FL_0 = this.project(trailerFL.x, 0, trailerFL.z, camera, width, height);
+                const t_FR_0 = this.project(trailerFR.x, 0, trailerFR.z, camera, width, height);
+                const t_BL_0 = this.project(trailerBL.x, 0, trailerBL.z, camera, width, height);
+                const t_BR_0 = this.project(trailerBR.x, 0, trailerBR.z, camera, width, height);
+                
+                const t_FL_3 = this.project(trailerFL.x, 3, trailerFL.z, camera, width, height);
+                const t_FR_3 = this.project(trailerFR.x, 3, trailerFR.z, camera, width, height);
+                const t_BL_3 = this.project(trailerBL.x, 3, trailerBL.z, camera, width, height);
+                const t_BR_3 = this.project(trailerBR.x, 3, trailerBR.z, camera, width, height);
+                
+                const c_FL_0 = this.project(cabinFL.x, 0, cabinFL.z, camera, width, height);
+                const c_FR_0 = this.project(cabinFR.x, 0, cabinFR.z, camera, width, height);
+                const c_BL_0 = this.project(cabinBL.x, 0, cabinBL.z, camera, width, height);
+                const c_BR_0 = this.project(cabinBR.x, 0, cabinBR.z, camera, width, height);
+                
+                const c_FL_35 = this.project(cabinFL.x, 3.5, cabinFL.z, camera, width, height);
+                const c_FR_35 = this.project(cabinFR.x, 3.5, cabinFR.z, camera, width, height);
+                const c_BL_35 = this.project(cabinBL.x, 3.5, cabinBL.z, camera, width, height);
+                const c_BR_35 = this.project(cabinBR.x, 3.5, cabinBR.z, camera, width, height);
+                
+                if (!t_FL_0 || !t_FR_0 || !t_BL_0 || !t_BR_0 ||
+                    !t_FL_3 || !t_FR_3 || !t_BL_3 || !t_BR_3) {
+                    return;
+                }
+                
+                if (t_BL_0.w < 0.5) return;
+                
+                function drawQuad(p1, p2, p3, p4, color) {
+                    ctx.fillStyle = color;
+                    ctx.beginPath();
+                    ctx.moveTo(p1.x, p1.y);
+                    ctx.lineTo(p2.x, p2.y);
+                    ctx.lineTo(p3.x, p3.y);
+                    ctx.lineTo(p4.x, p4.y);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+                
+                drawQuad(t_BL_0, t_FL_0, t_FL_3, t_BL_3, '#e74c3c');
+                drawQuad(t_FR_0, t_BR_0, t_BR_3, t_FR_3, '#e74c3c');
+                drawQuad(t_BL_3, t_BR_3, t_FR_3, t_FL_3, '#c0392b');
+                drawQuad(t_BL_0, t_BR_0, t_FR_0, t_FL_0, '#a93226');
+                
+                if (c_FL_0 && c_FR_0 && c_BL_0 && c_BR_0 &&
+                    c_FL_35 && c_FR_35 && c_BL_35 && c_BR_35) {
+                    
+                    drawQuad(c_BL_0, c_FL_0, c_FL_35, c_BL_35, '#3498db');
+                    drawQuad(c_FR_0, c_BR_0, c_BR_35, c_FR_35, '#3498db');
+                    drawQuad(c_BL_35, c_BR_35, c_FR_35, c_FL_35, '#2980b9');
+                    drawQuad(c_BL_0, c_BR_0, c_FR_0, c_FL_0, '#1f618d');
+                    drawQuad(c_FL_35, c_FR_35, c_FR_0, c_FL_0, 'rgba(135, 206, 250, 0.8)');
+                }
+                
+                if (truck.hasCargo) {
+                    const cargoCenter = rotatePoint(0, (trailerFront + trailerBack) / 2);
+                    const cargoTop = this.project(cargoCenter.x, 4.5, cargoCenter.z, camera, width, height);
+                    if (cargoTop && cargoTop.w > 0) {
+                        ctx.fillStyle = '#FFD700';
+                        ctx.font = `${Math.max(16, 24 * cargoTop.scale)}px Arial`;
+                        ctx.textAlign = 'center';
+                        ctx.fillText('📦', cargoTop.x, cargoTop.y - 10);
+                    }
+                }
+            }
+            
+            drawObstacles(ctx, width, height, obstacles, camera) {
+                obstacles.forEach(obs => {
+                    const relZ = obs.z - camera.z;
+                    if (relZ < -10 || relZ > 300) return;
+                    
+                    const x = obs.lane * this.roadWidth * 0.3;
+                    
+                    if (obs.type === 'cone') {
+                        const p = this.project(x, 0, obs.z, camera, width, height);
+                        const pTop = this.project(x, 1, obs.z, camera, width, height);
+                        
+                        if (p && pTop && p.w > 0) {
+                            const baseWidth = 0.8 * p.scale;
+                            const topWidth = 0.4 * p.scale;
+                            
+                            ctx.fillStyle = '#ff6b00';
+                            ctx.beginPath();
+                            ctx.moveTo(p.x - baseWidth, p.y);
+                            ctx.lineTo(p.x + baseWidth, p.y);
+                            ctx.lineTo(pTop.x + topWidth, pTop.y);
+                            ctx.lineTo(pTop.x - topWidth, pTop.y);
+                            ctx.closePath();
+                            ctx.fill();
+                            
+                            ctx.fillStyle = '#ffffff';
+                            const stripeY = p.y - (p.y - pTop.y) * 0.4;
+                            ctx.fillRect(p.x - baseWidth * 0.8, stripeY - 2 * p.scale, baseWidth * 1.6, 3 * p.scale);
+                        }
+                    } else if (obs.type === 'car') {
+                        const carWidth = 2;
+                        const carLength = 4;
+                        
+                        const carFrontZ = obs.z + carLength / 2;
+                        const carBackZ = obs.z - carLength / 2;
+                        
+                        const frontLeft = this.project(x - carWidth / 2, 0, carFrontZ, camera, width, height);
+                        const frontRight = this.project(x + carWidth / 2, 0, carFrontZ, camera, width, height);
+                        const backLeft = this.project(x - carWidth / 2, 0, carBackZ, camera, width, height);
+                        const backRight = this.project(x + carWidth / 2, 0, carBackZ, camera, width, height);
+                        
+                        const frontLeftTop = this.project(x - carWidth / 2, 1.5, carFrontZ, camera, width, height);
+                        const frontRightTop = this.project(x + carWidth / 2, 1.5, carFrontZ, camera, width, height);
+                        const backLeftTop = this.project(x - carWidth / 2, 1.5, carBackZ, camera, width, height);
+                        const backRightTop = this.project(x + carWidth / 2, 1.5, carBackZ, camera, width, height);
+                        
+                        if (frontLeft && frontRight && backLeft && backRight &&
+                            frontLeftTop && frontRightTop && backLeftTop && backRightTop) {
+                            
+                            ctx.fillStyle = '#9b59b6';
+                            
+                            ctx.beginPath();
+                            ctx.moveTo(backLeft.x, backLeft.y);
+                            ctx.lineTo(frontLeft.x, frontLeft.y);
+                            ctx.lineTo(frontLeftTop.x, frontLeftTop.y);
+                            ctx.lineTo(backLeftTop.x, backLeftTop.y);
+                            ctx.closePath();
+                            ctx.fill();
+                            
+                            ctx.beginPath();
+                            ctx.moveTo(frontRight.x, frontRight.y);
+                            ctx.lineTo(backRight.x, backRight.y);
+                            ctx.lineTo(backRightTop.x, backRightTop.y);
+                            ctx.lineTo(frontRightTop.x, frontRightTop.y);
+                            ctx.closePath();
+                            ctx.fill();
+                            
+                            ctx.fillStyle = '#8e44ad';
+                            ctx.beginPath();
+                            ctx.moveTo(backLeftTop.x, backLeftTop.y);
+                            ctx.lineTo(backRightTop.x, backRightTop.y);
+                            ctx.lineTo(frontRightTop.x, frontRightTop.y);
+                            ctx.lineTo(frontLeftTop.x, frontLeftTop.y);
+                            ctx.closePath();
+                            ctx.fill();
+                        }
+                    } else if (obs.type === 'barrier') {
+                        const p = this.project(x, 0, obs.z, camera, width, height);
+                        const pTop = this.project(x, 1.2, obs.z, camera, width, height);
+                        
+                        if (p && pTop && p.w > 0) {
+                            const barrierWidth = 6 * p.scale;
+                            const barrierHeight = p.y - pTop.y;
+                            
+                            ctx.fillStyle = '#e74c3c';
+                            ctx.fillRect(p.x - barrierWidth / 2, pTop.y, barrierWidth, barrierHeight);
+                            
+                            ctx.fillStyle = '#ffffff';
+                            for (let i = 0; i < 4; i++) {
+                                const stripeX = p.x - barrierWidth / 2 + i * barrierWidth / 4;
+                                ctx.fillRect(stripeX, pTop.y, barrierWidth / 8, barrierHeight);
+                            }
+                        }
+                    } else if (obs.type === 'puddle') {
+                        const p = this.project(x, 0, obs.z, camera, width, height);
+                        
+                        if (p && p.w > 0) {
+                            const puddleWidth = 8 * p.scale;
+                            const puddleHeight = 3 * p.scale;
+                            
+                            ctx.fillStyle = 'rgba(100, 150, 200, 0.5)';
+                            ctx.beginPath();
+                            ctx.ellipse(p.x, p.y, puddleWidth, puddleHeight, 0, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                    }
+                });
+            }
+            
+            drawBuildings(ctx, width, height, camera) {
+                const buildingPositions = [];
+                const baseZ = Math.floor(camera.z / 150) * 150;
+                
+                for (let i = 0; i < 12; i++) {
+                    buildingPositions.push({
+                        z: baseZ + i * 150 - 150,
+                        side: i % 2 === 0 ? 'left' : 'right',
+                        height: 8 + Math.sin(i * 1.5) * 4,
+                        width: 10 + Math.cos(i * 2.1) * 4,
+                        depth: 10
+                    });
+                }
+                
+                buildingPositions.sort((a, b) => b.z - a.z);
+                
+                buildingPositions.forEach(building => {
+                    const relZ = building.z - camera.z;
+                    if (relZ < 80 || relZ > 280) return;
+                    
+                    const sideOffset = building.side === 'left' ? -this.roadWidth - 12 : this.roadWidth + 8;
+                    
+                    const frontZ = building.z;
+                    const backZ = building.z + building.depth;
+                    const leftX = sideOffset;
+                    const rightX = sideOffset + building.width;
+                    
+                    const fL_0 = this.project(leftX, 0, frontZ, camera, width, height);
+                    const fR_0 = this.project(rightX, 0, frontZ, camera, width, height);
+                    const bL_0 = this.project(leftX, 0, backZ, camera, width, height);
+                    const bR_0 = this.project(rightX, 0, backZ, camera, width, height);
+                    
+                    const fL_H = this.project(leftX, building.height, frontZ, camera, width, height);
+                    const fR_H = this.project(rightX, building.height, frontZ, camera, width, height);
+                    const bL_H = this.project(leftX, building.height, backZ, camera, width, height);
+                    const bR_H = this.project(rightX, building.height, backZ, camera, width, height);
+                    
+                    if (!fL_0 || !fR_0 || !bL_0 || !bR_0 ||
+                        !fL_H || !fR_H || !bL_H || !bR_H) return;
+                    
+                    if (fL_0.w <= 0.1) return;
+                    
+                    const colors = ['#5d6d7e', '#707b7c', '#515a5a', '#424949'];
+                    const colorIndex = Math.abs(Math.floor(building.z / 200)) % colors.length;
+                    const wallColor = colors[colorIndex];
+                    const darkColor = '#2c3e50';
+                    
+                    function drawQuad(p1, p2, p3, p4, color) {
+                        ctx.fillStyle = color;
+                        ctx.beginPath();
+                        ctx.moveTo(p1.x, p1.y);
+                        ctx.lineTo(p2.x, p2.y);
+                        ctx.lineTo(p3.x, p3.y);
+                        ctx.lineTo(p4.x, p4.y);
+                        ctx.closePath();
+                        ctx.fill();
+                    }
+                    
+                    if (building.side === 'left') {
+                        drawQuad(fL_0, fL_H, bL_H, bL_0, wallColor);
+                    } else {
+                        drawQuad(fR_0, bR_0, bR_H, fR_H, wallColor);
+                    }
+                    
+                    drawQuad(fL_H, fR_H, bR_H, bL_H, darkColor);
+                    
+                    const windowRows = Math.max(1, Math.floor(building.height / 4));
+                    const windowCols = Math.max(1, Math.floor(building.width / 4));
+                    
+                    for (let row = 0; row < windowRows; row++) {
+                        for (let col = 0; col < windowCols; col++) {
+                            const seed = building.z * 1000 + row * 100 + col;
+                            const lit = (Math.sin(seed) + 1) / 2 > 0.5;
+                            
+                            ctx.fillStyle = lit ? 'rgba(255, 255, 180, 0.9)' : 'rgba(40, 40, 60, 0.9)';
+                            
+                            const rowProgress = (row + 0.5) / windowRows;
+                            const colProgress = (col + 0.5) / windowCols;
+                            
+                            let refPoint;
+                            if (building.side === 'left') {
+                                refPoint = fL_0;
+                            } else {
+                                refPoint = fR_0;
+                            }
+                            
+                            const winWidth = building.width * refPoint.scale / windowCols * 0.6;
+                            const winHeight = (fL_0.y - fL_H.y) / windowRows * 0.5;
+                            
+                            const baseX = refPoint.x - (building.width * refPoint.scale) / 2;
+                            const winX = baseX + colProgress * building.width * refPoint.scale - winWidth / 2;
+                            const winY = fL_0.y - rowProgress * (fL_0.y - fL_H.y) - winHeight;
+                            
+                            if (winY < height && winY + winHeight > 0) {
+                                ctx.fillRect(winX, winY, winWidth, winHeight);
+                            }
+                        }
+                    }
+                });
+            }
+            
+            drawTrafficSigns(ctx, width, height, camera) {
+                const signs = [];
+                const baseZ = Math.floor(camera.z / 200) * 200;
+                
+                for (let i = 0; i < 5; i++) {
+                    signs.push({
+                        z: baseZ + i * 200,
+                        type: i % 3 === 0 ? 'speed' : (i % 3 === 1 ? 'curve' : 'intersection'),
+                        side: i % 2 === 0 ? 'left' : 'right'
+                    });
+                }
+                
+                signs.forEach(sign => {
+                    const relZ = sign.z - camera.z;
+                    if (relZ < 0 || relZ > 300) return;
+                    
+                    const x = sign.side === 'left' ? -this.roadWidth - 3 : this.roadWidth + 3;
+                    
+                    const p = this.project(x, 0, sign.z, camera, width, height);
+                    const pTop = this.project(x, 3, sign.z, camera, width, height);
+                    
+                    if (p && pTop && p.w > 0) {
+                        ctx.fillStyle = '#7f8c8d';
+                        ctx.fillRect(p.x - 1 * p.scale, pTop.y, 2 * p.scale, p.y - pTop.y);
+                        
+                        const signSize = 3 * p.scale;
+                        
+                        if (sign.type === 'speed') {
+                            ctx.fillStyle = '#ffffff';
+                            ctx.beginPath();
+                            ctx.arc(pTop.x, pTop.y - signSize / 2, signSize, 0, Math.PI * 2);
+                            ctx.fill();
+                            
+                            ctx.strokeStyle = '#e74c3c';
+                            ctx.lineWidth = signSize * 0.15;
+                            ctx.stroke();
+                            
+                            ctx.fillStyle = '#000000';
+                            ctx.font = `${signSize}px Arial`;
+                            ctx.textAlign = 'center';
+                            ctx.textBaseline = 'middle';
+                            ctx.fillText('60', pTop.x, pTop.y - signSize / 2);
+                        } else if (sign.type === 'curve') {
+                            ctx.fillStyle = '#f1c40f';
+                            ctx.beginPath();
+                            ctx.arc(pTop.x, pTop.y - signSize / 2, signSize * 0.8, 0, Math.PI * 2);
+                            ctx.fill();
+                            ctx.strokeStyle = '#000000';
+                            ctx.lineWidth = 2;
+                            ctx.stroke();
+                            
+                            ctx.fillStyle = '#000000';
+                            ctx.font = `${signSize * 0.8}px Arial`;
+                            ctx.textAlign = 'center';
+                            ctx.fillText('↩', pTop.x, pTop.y - signSize / 2 + signSize * 0.2);
+                        } else {
+                            ctx.fillStyle = '#e74c3c';
+                            ctx.beginPath();
+                            ctx.moveTo(pTop.x, pTop.y - signSize / 2 - signSize);
+                            ctx.lineTo(pTop.x - signSize, pTop.y - signSize / 2 + signSize * 0.5);
+                            ctx.lineTo(pTop.x + signSize, pTop.y - signSize / 2 + signSize * 0.5);
+                            ctx.closePath();
+                            ctx.fill();
+                            
+                            ctx.strokeStyle = '#ffffff';
+                            ctx.lineWidth = 3;
+                            ctx.stroke();
+                        }
+                    }
+                });
+            }
+            
+            drawWeatherEffects(ctx, width, height, weather, truck) {
+                if (weather === 'rain') {
+                    ctx.strokeStyle = 'rgba(174, 194, 224, 0.5)';
+                    ctx.lineWidth = 1;
+                    
+                    for (let i = 0; i < 200; i++) {
+                        const x = Math.random() * width;
+                        const y = Math.random() * height;
+                        const angle = Math.PI / 2 + truck.speed * 0.3;
+                        const length = 10 + Math.random() * 15;
+                        
+                        ctx.beginPath();
+                        ctx.moveTo(x, y);
+                        ctx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
+                        ctx.stroke();
+                    }
+                    
+                    ctx.fillStyle = 'rgba(100, 150, 200, 0.1)';
+                    ctx.fillRect(0, 0, width, height);
+                }
+            }
+            
+            drawHUD(ctx, width, height, truck, camera, level, elapsedTime) {
+                ctx.save();
+                
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(width - 200, 20, 180, 120);
+                ctx.strokeStyle = '#4CAF50';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(width - 200, 20, 180, 120);
+                
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '14px Arial';
+                ctx.textAlign = 'left';
+                
+                const speedKmh = Math.abs(truck.speed) * 100;
+                ctx.fillText(`速度: ${speedKmh.toFixed(0)} km/h`, width - 190, 45);
+                
+                const fuelPercent = truck.fuel;
+                const fuelColor = fuelPercent > 30 ? '#4CAF50' : (fuelPercent > 15 ? '#FFD700' : '#f44336');
+                ctx.fillStyle = fuelColor;
+                ctx.fillText(`油量: ${fuelPercent.toFixed(1)}%`, width - 190, 70);
+                
+                ctx.fillStyle = '#ffffff';
+                const timeLeft = Math.max(0, level.timeLimit - elapsedTime);
+                const timeColor = timeLeft > 30 ? '#4CAF50' : '#f44336';
+                ctx.fillStyle = timeColor;
+                ctx.fillText(`时间: ${Math.floor(timeLeft / 60)}:${(timeLeft % 60).toString().padStart(2, '0')}`, width - 190, 95);
+                
+                ctx.fillStyle = truck.hasCargo ? '#4CAF50' : '#f44336';
+                ctx.fillText(`货物: ${truck.hasCargo ? '✓ 已装载' : '✗ 未装载'}`, width - 190, 120);
+                
+                ctx.restore();
+                
+                this.drawSteeringWheel(ctx, width, height, truck.steeringAngle);
+                this.drawMinimap(ctx, width, height, truck, level);
+                this.drawGearIndicator(ctx, width, height, truck);
+                
+                if (camera.isMirrorView) {
+                    ctx.fillStyle = 'rgba(0, 255, 0, 0.3)';
+                    ctx.fillRect(0, 0, width, height);
+                    
+                    ctx.fillStyle = '#ffffff';
+                    ctx.font = 'bold 24px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('后视镜视角 [空格键切换]', width / 2, 40);
+                }
+            }
+            
+            drawSteeringWheel(ctx, width, height, steeringAngle) {
+                const centerX = width / 2;
+                const centerY = height - 100;
+                const wheelRadius = 60;
+                
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                ctx.rotate(steeringAngle * 0.8);
+                
+                ctx.fillStyle = 'rgba(50, 50, 50, 0.8)';
+                ctx.beginPath();
+                ctx.arc(0, 0, wheelRadius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.strokeStyle = '#888';
+                ctx.lineWidth = 8;
+                ctx.beginPath();
+                ctx.arc(0, 0, wheelRadius - 4, 0, Math.PI * 2);
+                ctx.stroke();
+                
+                ctx.strokeStyle = '#555';
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(0, wheelRadius - 15);
+                ctx.stroke();
+                
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(-wheelRadius * 0.8, wheelRadius * 0.4);
+                ctx.stroke();
+                
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(wheelRadius * 0.8, wheelRadius * 0.4);
+                ctx.stroke();
+                
+                ctx.fillStyle = '#444';
+                ctx.beginPath();
+                ctx.arc(0, 0, 15, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.restore();
+                
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('← 移动鼠标控制方向 →', centerX, centerY + wheelRadius + 20);
+            }
+            
+            drawMinimap(ctx, width, height, truck, level) {
+                const mapWidth = 200;
+                const mapHeight = 100;
+                const mapX = 20;
+                const mapY = 20;
+                
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(mapX, mapY, mapWidth, mapHeight);
+                ctx.strokeStyle = '#4CAF50';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(mapX, mapY, mapWidth, mapHeight);
+                
+                const progress = truck.z / level.roadLength;
+                const truckMapX = mapX + 20 + progress * (mapWidth - 40);
+                const truckMapY = mapY + mapHeight / 2;
+                
+                const pickUpProgress = (level.pickUpZone.start + level.pickUpZone.end) / 2 / level.roadLength;
+                const pickUpMapX = mapX + 20 + pickUpProgress * (mapWidth - 40);
+                ctx.fillStyle = '#4CAF50';
+                ctx.fillRect(pickUpMapX - 5, mapY + 10, 10, mapHeight - 20);
+                
+                const dropOffProgress = (level.dropOffZone.start + level.dropOffZone.end) / 2 / level.roadLength;
+                const dropOffMapX = mapX + 20 + dropOffProgress * (mapWidth - 40);
+                ctx.fillStyle = '#FFD700';
+                ctx.fillRect(dropOffMapX - 5, mapY + 10, 10, mapHeight - 20);
+                
+                ctx.fillStyle = '#e74c3c';
+                ctx.beginPath();
+                ctx.arc(truckMapX, truckMapY, 6, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '10px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('起点', mapX + 20, mapY + mapHeight - 5);
+                ctx.fillText('终点', mapX + mapWidth - 20, mapY + mapHeight - 5);
+            }
+            
+            drawGearIndicator(ctx, width, height, truck) {
+                const gearX = width / 2;
+                const gearY = 100;
+                
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(gearX - 40, gearY - 25, 80, 50);
+                ctx.strokeStyle = '#4CAF50';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(gearX - 40, gearY - 25, 80, 50);
+                
+                let gearText = 'N';
+                let gearColor = '#ffffff';
+                
+                if (truck.speed > 0.01) {
+                    gearText = 'D';
+                    gearColor = '#4CAF50';
+                } else if (truck.speed < -0.01) {
+                    gearText = 'R';
+                    gearColor = '#f44336';
+                }
+                
+                ctx.fillStyle = gearColor;
+                ctx.font = 'bold 28px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(gearText, gearX, gearY);
+            }
+            
+            drawStartMessage(ctx, width, height, hasCargo) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(width / 2 - 300, height / 2 - 50, 600, 100);
+                
+                ctx.fillStyle = '#FFD700';
+                ctx.font = 'bold 24px Arial';
+                ctx.textAlign = 'center';
+                
+                if (!hasCargo) {
+                    ctx.fillText('🚚 前往绿色装货区装载货物！', width / 2, height / 2 - 10);
+                } else {
+                    ctx.fillText('📦 货物已装载！前往橙色卸货区！', width / 2, height / 2 - 10);
+                }
+                
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '16px Arial';
+                ctx.fillText('W/S 或 方向键 控制速度 | 鼠标控制方向 | 空格键 后视镜', width / 2, height / 2 + 25);
+            }
+        }
+        
+        class Game {
+            constructor() {
+                this.truck = new Truck();
+                this.camera = new Camera();
+                this.renderer = new Renderer();
+                this.keys = { up: false, down: false, left: false, right: false };
+                this.mouseX = canvas.width / 2;
+                this.lastTime = 0;
+                this.elapsedTime = 0;
+                this.distanceTraveled = 0;
+                this.startMessageTimer = 5;
+                this.obstacles = [];
+                
+                this.setupInput();
+            }
+            
+            setupInput() {
+                document.addEventListener('keydown', (e) => {
+                    switch(e.key.toLowerCase()) {
+                        case 'w':
+                        case 'arrowup':
+                            this.keys.up = true;
+                            break;
+                        case 's':
+                        case 'arrowdown':
+                            this.keys.down = true;
+                            break;
+                        case ' ':
+                            e.preventDefault();
+                            if (gameState === GameState.PLAYING) {
+                                this.camera.toggleMirrorView();
+                            }
+                            break;
+                        case 'escape':
+                            if (gameState === GameState.PLAYING) {
+                                gameState = GameState.MENU;
+                                showStartScreen();
+                            }
+                            break;
+                    }
+                });
+                
+                document.addEventListener('keyup', (e) => {
+                    switch(e.key.toLowerCase()) {
+                        case 'w':
+                        case 'arrowup':
+                            this.keys.up = false;
+                            break;
+                        case 's':
+                        case 'arrowdown':
+                            this.keys.down = false;
+                            break;
+                    }
+                });
+                
+                document.addEventListener('mousemove', (e) => {
+                    this.mouseX = e.clientX;
+                });
+                
+                canvas.addEventListener('click', () => {
+                    if (gameState === GameState.PLAYING) {
+                        canvas.requestPointerLock();
+                    }
+                });
+                
+                document.addEventListener('pointerlockchange', () => {
+                    if (document.pointerLockElement === canvas) {
+                        document.addEventListener('mousemove', this.onMouseLockMove.bind(this));
+                    } else {
+                        document.removeEventListener('mousemove', this.onMouseLockMove.bind(this));
+                    }
+                });
+            }
+            
+            onMouseLockMove(e) {
+                const sensitivity = 2;
+                this.mouseX = Math.max(0, Math.min(canvas.width, this.mouseX + e.movementX * sensitivity));
+            }
+            
+            start(levelIndex) {
+                currentLevel = levelIndex;
+                const level = levels[currentLevel];
+                
+                this.truck.reset();
+                this.truck.z = level.startPosition;
+                this.camera = new Camera();
+                this.elapsedTime = 0;
+                this.distanceTraveled = 0;
+                this.startMessageTimer = 5;
+                this.obstacles = level.obstacles ? [...level.obstacles] : [];
+                
+                gameState = GameState.PLAYING;
+                
+                document.getElementById('startScreen').classList.add('hidden');
+                document.getElementById('gameOverScreen').classList.add('hidden');
+                document.getElementById('levelCompleteScreen').classList.add('hidden');
+            }
+            
+            update(dt) {
+                if (gameState !== GameState.PLAYING) return;
+                
+                const level = levels[currentLevel];
+                
+                this.elapsedTime += dt;
+                if (this.startMessageTimer > 0) {
+                    this.startMessageTimer -= dt;
+                }
+                
+                this.truck.update(dt, this.mouseX, this.keys, level.weather);
+                this.camera.follow(this.truck);
+                
+                if (this.truck.z < 0) {
+                    this.truck.z = 0;
+                    this.truck.speed = 0;
+                }
+                
+                if (level.pickUpZone && 
+                    this.truck.z >= level.pickUpZone.start && 
+                    this.truck.z <= level.pickUpZone.end &&
+                    Math.abs(this.truck.speed) < 0.1 &&
+                    !this.truck.hasCargo) {
+                    this.truck.isPickingUp = true;
+                    setTimeout(() => {
+                        this.truck.hasCargo = true;
+                        this.truck.isPickingUp = false;
+                    }, 1000);
+                }
+                
+                if (level.dropOffZone && 
+                    this.truck.z >= level.dropOffZone.start && 
+                    this.truck.z <= level.dropOffZone.end &&
+                    Math.abs(this.truck.speed) < 0.1 &&
+                    this.truck.hasCargo) {
+                    this.truck.isDroppingOff = true;
+                    setTimeout(() => {
+                        this.truck.hasCargo = false;
+                        this.truck.isDroppingOff = false;
+                        this.levelComplete();
+                    }, 1000);
+                }
+                
+                if (this.truck.fuel <= 0) {
+                    this.gameOver('油量耗尽！');
+                }
+                
+                if (this.elapsedTime >= level.timeLimit) {
+                    this.gameOver('时间耗尽！');
+                }
+                
+                if (Math.abs(this.truck.x) > this.renderer.roadWidth * 0.8) {
+                    this.truck.x = Math.sign(this.truck.x) * this.renderer.roadWidth * 0.8;
+                    this.truck.speed *= 0.5;
+                }
+            }
+            
+            render() {
+                const width = canvas.width;
+                const height = canvas.height;
+                const level = levels[currentLevel];
+                
+                ctx.fillStyle = '#1a1a2e';
+                ctx.fillRect(0, 0, width, height);
+                
+                this.renderer.drawSky(ctx, width, height, level.weather);
+                this.renderer.drawMountains(ctx, width, height, this.camera);
+                this.renderer.drawRoad(ctx, width, height, this.camera, this.truck, level);
+                this.renderer.drawBuildings(ctx, width, height, this.camera);
+                this.renderer.drawTrafficSigns(ctx, width, height, this.camera);
+                this.renderer.drawObstacles(ctx, width, height, this.obstacles, this.camera);
+                this.renderer.drawTruck(ctx, width, height, this.truck, this.camera);
+                this.renderer.drawWeatherEffects(ctx, width, height, level.weather, this.truck);
+                this.renderer.drawHUD(ctx, width, height, this.truck, this.camera, level, this.elapsedTime);
+                
+                if (this.startMessageTimer > 0 && gameState === GameState.PLAYING) {
+                    this.renderer.drawStartMessage(ctx, width, height, this.truck.hasCargo);
+                }
+            }
+            
+            levelComplete() {
+                gameState = GameState.LEVEL_COMPLETE;
+                
+                const level = levels[currentLevel];
+                const fuelPercent = this.truck.fuel;
+                const timePercent = (level.timeLimit - this.elapsedTime) / level.timeLimit;
+                
+                let stars = 1;
+                if (fuelPercent > 50 && timePercent > 0.3) stars = 2;
+                if (fuelPercent > 70 && timePercent > 0.5) stars = 3;
+                
+                document.getElementById('completeFuel').textContent = fuelPercent.toFixed(1);
+                document.getElementById('completeTime').textContent = Math.floor(this.elapsedTime);
+                document.getElementById('completeScore').textContent = '⭐'.repeat(stars) + '☆'.repeat(3 - stars);
+                
+                document.getElementById('levelCompleteScreen').classList.remove('hidden');
+            }
+            
+            gameOver(reason) {
+                gameState = GameState.GAME_OVER;
+                
+                document.getElementById('failReason').textContent = reason;
+                document.getElementById('statsDistance').textContent = Math.floor(this.truck.z);
+                document.getElementById('statsTime').textContent = Math.floor(this.elapsedTime);
+                
+                document.getElementById('gameOverScreen').classList.remove('hidden');
+            }
+            
+            mainLoop(currentTime) {
+                const dt = Math.min((currentTime - this.lastTime) / 1000, 0.1);
+                this.lastTime = currentTime;
+                
+                this.update(dt);
+                this.render();
+                
+                requestAnimationFrame((time) => this.mainLoop(time));
+            }
+            
+            run() {
+                this.lastTime = performance.now();
+                this.mainLoop(this.lastTime);
+            }
+        }
+        
+        window.startGame = function(levelIndex) {
+            if (!game) {
+                game = new Game();
+                game.run();
+            }
+            game.start(levelIndex);
+        };
+        
+        window.restartLevel = function() {
+            game.start(currentLevel);
+        };
+        
+        window.nextLevel = function() {
+            const next = (currentLevel + 1) % levels.length;
+            game.start(next);
+        };
+        
+        window.showStartScreen = function() {
+            gameState = GameState.MENU;
+            document.getElementById('startScreen').classList.remove('hidden');
+            document.getElementById('gameOverScreen').classList.add('hidden');
+            document.getElementById('levelCompleteScreen').classList.add('hidden');
+        };
+        
+        game = new Game();
+        game.run();
+    </script>
+</body>
+</html>
