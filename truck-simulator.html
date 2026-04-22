@@ -481,14 +481,6 @@
                     ctx.lineTo(ps.p3.x, ps.p3.y);
                     ctx.closePath();
                     ctx.fill();
-                    
-                    if (!truck.hasCargo && ps.p1.y > 50 && ps.p1.y < ctx.canvas.height * 0.7) {
-                        const centerX = (ps.p1.x + ps.p2.x) / 2;
-                        ctx.fillStyle = '#ffffff';
-                        ctx.font = `${Math.max(12, 20 * ps.p1.scale)}px Arial`;
-                        ctx.textAlign = 'center';
-                        ctx.fillText('📦 装货点', centerX, ps.p1.y - 20);
-                    }
                 }
                 
                 if (level.dropOffZone && z >= level.dropOffZone.start && z <= level.dropOffZone.end) {
@@ -502,13 +494,53 @@
                     ctx.lineTo(ps.p3.x, ps.p3.y);
                     ctx.closePath();
                     ctx.fill();
+                }
+            }
+            
+            drawZoneLabels(ctx, width, height, camera, level, truck) {
+                if (level.pickUpZone && !truck.hasCargo) {
+                    const zoneCenterZ = (level.pickUpZone.start + level.pickUpZone.end) / 2;
+                    const relZ = zoneCenterZ - camera.z;
                     
-                    if (truck.hasCargo && ps.p1.y > 50 && ps.p1.y < ctx.canvas.height * 0.7) {
-                        const centerX = (ps.p1.x + ps.p2.x) / 2;
-                        ctx.fillStyle = '#ffffff';
-                        ctx.font = `${Math.max(12, 20 * ps.p1.scale)}px Arial`;
-                        ctx.textAlign = 'center';
-                        ctx.fillText('🏁 卸货点', centerX, ps.p1.y - 20);
+                    if (relZ > 20 && relZ < 250) {
+                        const p = this.project(0, 0, zoneCenterZ, camera, width, height);
+                        if (p && p.w > 0 && p.y > 50 && p.y < height * 0.65) {
+                            ctx.save();
+                            ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+                            ctx.shadowBlur = 8;
+                            ctx.shadowOffsetX = 2;
+                            ctx.shadowOffsetY = 2;
+                            
+                            ctx.fillStyle = '#ffffff';
+                            ctx.font = `bold ${Math.max(16, 28 * Math.min(p.scale, 1.5))}px Arial`;
+                            ctx.textAlign = 'center';
+                            ctx.fillText('📦 装货点', p.x, p.y - 30);
+                            
+                            ctx.restore();
+                        }
+                    }
+                }
+                
+                if (level.dropOffZone && truck.hasCargo) {
+                    const zoneCenterZ = (level.dropOffZone.start + level.dropOffZone.end) / 2;
+                    const relZ = zoneCenterZ - camera.z;
+                    
+                    if (relZ > 20 && relZ < 250) {
+                        const p = this.project(0, 0, zoneCenterZ, camera, width, height);
+                        if (p && p.w > 0 && p.y > 50 && p.y < height * 0.65) {
+                            ctx.save();
+                            ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
+                            ctx.shadowBlur = 8;
+                            ctx.shadowOffsetX = 2;
+                            ctx.shadowOffsetY = 2;
+                            
+                            ctx.fillStyle = '#ffffff';
+                            ctx.font = `bold ${Math.max(16, 28 * Math.min(p.scale, 1.5))}px Arial`;
+                            ctx.textAlign = 'center';
+                            ctx.fillText('🏁 卸货点', p.x, p.y - 30);
+                            
+                            ctx.restore();
+                        }
                     }
                 }
             }
@@ -1262,6 +1294,7 @@
                 this.renderer.drawSky(ctx, width, height, level.weather);
                 this.renderer.drawMountains(ctx, width, height, this.camera);
                 this.renderer.drawRoad(ctx, width, height, this.camera, this.truck, level);
+                this.renderer.drawZoneLabels(ctx, width, height, this.camera, level, this.truck);
                 this.renderer.drawBuildings(ctx, width, height, this.camera);
                 this.renderer.drawTrafficSigns(ctx, width, height, this.camera);
                 this.renderer.drawObstacles(ctx, width, height, this.obstacles, this.camera);
