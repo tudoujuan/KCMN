@@ -720,15 +720,15 @@
             
             drawBuildings(ctx, width, height, camera) {
                 const buildingPositions = [];
-                const baseZ = Math.floor(camera.z / 200) * 200;
+                const baseZ = Math.floor(camera.z / 150) * 150;
                 
-                for (let i = 0; i < 15; i++) {
+                for (let i = 0; i < 12; i++) {
                     buildingPositions.push({
-                        z: baseZ + i * 200 - 200,
+                        z: baseZ + i * 150 - 150,
                         side: i % 2 === 0 ? 'left' : 'right',
-                        height: 12 + Math.sin(i * 1.7) * 6,
-                        width: 15 + Math.cos(i * 2.3) * 8,
-                        depth: 12
+                        height: 8 + Math.sin(i * 1.5) * 4,
+                        width: 10 + Math.cos(i * 2.1) * 4,
+                        depth: 10
                     });
                 }
                 
@@ -736,12 +736,9 @@
                 
                 buildingPositions.forEach(building => {
                     const relZ = building.z - camera.z;
-                    if (relZ < 20 || relZ > 600) return;
+                    if (relZ < 80 || relZ > 280) return;
                     
-                    const cosA = Math.cos(-camera.angle);
-                    const sinA = Math.sin(-camera.angle);
-                    
-                    const sideOffset = building.side === 'left' ? -this.roadWidth - 5 : this.roadWidth + 5;
+                    const sideOffset = building.side === 'left' ? -this.roadWidth - 12 : this.roadWidth + 8;
                     
                     const frontZ = building.z;
                     const backZ = building.z + building.depth;
